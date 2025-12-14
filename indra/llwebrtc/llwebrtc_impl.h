@@ -39,6 +39,9 @@
 #endif
 
 #include "llwebrtc.h"
+#include <queue>
+#include <mutex>
+#include <atomic>
 // WebRTC Includes
 #ifdef WEBRTC_WIN
 #pragma warning(push)
@@ -68,6 +71,85 @@ namespace llwebrtc
 {
 
 class LLWebRTCPeerConnectionImpl;
+
+// Thread-safe circular buffer for TTS audio
+class LLTTSAudioBuffer
+{
+public:
+    static constexpr size_t BUFFER_SIZE = 48000 * 10; // 10 seconds at 48kHz
+    
+    LLTTSAudioBuffer() : mReadPos(0), mWritePos(0), mSamplesAvailable(0), 
+                         mReplaceMic(true), mVolume(1.0f) {}
+    
+    // Queue audio samples (thread-safe)
+    void queueSamples(const int16_t* samples, size_t count, bool replace_mic)
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        mReplaceMic = replace_mic;
+        
+        for (size_t i = 0; i < count && mSamplesAvailable < BUFFER_SIZE; ++i)
+        {
+            mBuffer[mWritePos] = samples[i];
+            mWritePos = (mWritePos + 1) % BUFFER_SIZE;
+            ++mSamplesAvailable;
+        }
+    }
+    
+    // Read audio samples (thread-safe)
+    // Returns number of samples actually read
+    size_t readSamples(int16_t* out, size_t count)
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        size_t toRead = std::min(count, mSamplesAvailable);
+        float vol = mVolume.load(std::memory_order_relaxed);
+        
+        for (size_t i = 0; i < toRead; ++i)
+        {
+            float sample = static_cast<float>(mBuffer[mReadPos]) * vol;
+            // Clamp to int16 range
+            if (sample > 32767.0f) sample = 32767.0f;
+            if (sample < -32768.0f) sample = -32768.0f;
+            out[i] = static_cast<int16_t>(sample);
+            mReadPos = (mReadPos + 1) % BUFFER_SIZE;
+        }
+        mSamplesAvailable -= toRead;
+        return toRead;
+    }
+    
+    void clear()
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        mReadPos = 0;
+        mWritePos = 0;
+        mSamplesAvailable = 0;
+    }
+    
+    bool hasData() const 
+    { 
+        std::lock_guard<std::mutex> lock(mMutex);
+        return mSamplesAvailable > 0; 
+    }
+    
+    size_t available() const 
+    { 
+        std::lock_guard<std::mutex> lock(mMutex);
+        return mSamplesAvailable; 
+    }
+    
+    bool shouldReplaceMic() const { return mReplaceMic; }
+    
+    void setVolume(float vol) { mVolume.store(vol, std::memory_order_relaxed); }
+    float getVolume() const { return mVolume.load(std::memory_order_relaxed); }
+
+private:
+    mutable std::mutex mMutex;
+    int16_t mBuffer[BUFFER_SIZE];
+    size_t mReadPos;
+    size_t mWritePos;
+    size_t mSamplesAvailable;
+    bool mReplaceMic;
+    std::atomic<float> mVolume;
+};
 
 class LLWebRTCLogSink : public webrtc::LogSink
 {
@@ -127,6 +209,9 @@ public:
     LLWebRTCAudioTransport();
 
     void SetEngineTransport(webrtc::AudioTransport* t);
+    
+    // Set TTS buffer for audio injection
+    void SetTTSBuffer(LLTTSAudioBuffer* buffer) { mTTSBuffer = buffer; }
 
     // -------- Capture path: fan out to both sinks --------
     int32_t RecordedDataIsAvailable(const void* audio_data,
@@ -169,6 +254,8 @@ private:
     float                                mSumVector[NUM_PACKETS_TO_FILTER];
     std::atomic<float>                   mMicrophoneEnergy;
     std::atomic<float>                   mGain{ 0.0f };
+    LLTTSAudioBuffer*                    mTTSBuffer{ nullptr };
+    std::vector<int16_t>                 mTTSTempBuffer; // Temp buffer for TTS mixing
 
 };
 
@@ -323,6 +410,10 @@ public:
     // tuning microphone energy calculations
     float GetMicrophoneEnergy() { return audio_transport_.GetMicrophoneEnergy(); }
     void SetTuningMicGain(float gain) { audio_transport_.SetGain(gain); }
+    
+    // TTS audio injection
+    void SetTTSBuffer(LLTTSAudioBuffer* buffer) { audio_transport_.SetTTSBuffer(buffer); }
+    
     void  SetTuning(bool tuning, bool mute)
     {
         tuning_ = tuning;
@@ -415,7 +506,7 @@ protected:
 
 // Primary singleton implementation for interfacing
 // with the native webrtc library.
-class LLWebRTCImpl : public LLWebRTCDeviceInterface, public webrtc::AudioDeviceObserver
+class LLWebRTCImpl : public LLWebRTCDeviceInterface, public LLWebRTCTTSInterface, public webrtc::AudioDeviceObserver
 {
   public:
     LLWebRTCImpl(LLWebRTCLogCallback* logCallback);
@@ -454,6 +545,18 @@ class LLWebRTCImpl : public LLWebRTCDeviceInterface, public webrtc::AudioDeviceO
     void setMute(bool mute, int delay_ms = 20) override;
 
     void intSetMute(bool mute, int delay_ms = 20);
+
+    //
+    // LLWebRTCTTSInterface
+    //
+    void queueTTSAudio(const int16_t* audio_data, 
+                       size_t num_samples, 
+                       uint32_t sample_rate,
+                       size_t num_channels,
+                       bool replace_mic = true) override;
+    void clearTTSQueue() override;
+    bool isTTSPlaying() const override;
+    void setTTSVolume(float volume) override;
 
     //
     // AudioDeviceObserver
@@ -552,6 +655,9 @@ class LLWebRTCImpl : public LLWebRTCDeviceInterface, public webrtc::AudioDeviceO
     float                                                      mGain;
 
     LLCustomProcessorStatePtr                                  mPeerCustomProcessor;
+
+    // TTS audio buffer for injecting text-to-speech audio
+    LLTTSAudioBuffer                                           mTTSBuffer;
 
     // peer connections
     std::vector<webrtc::scoped_refptr<LLWebRTCPeerConnectionImpl>> mPeerConnections;

@@ -67,9 +67,10 @@ static int16_t RECORD_DEVICE_DEFAULT  = 0;
 // LLWebRTCAudioTransport implementation
 //
 
-LLWebRTCAudioTransport::LLWebRTCAudioTransport() : mMicrophoneEnergy(0.0)
+LLWebRTCAudioTransport::LLWebRTCAudioTransport() : mMicrophoneEnergy(0.0), mTTSBuffer(nullptr)
 {
     memset(mSumVector, 0, sizeof(mSumVector));
+    mTTSTempBuffer.reserve(960); // Reserve space for 20ms at 48kHz
 }
 
 void LLWebRTCAudioTransport::SetEngineTransport(webrtc::AudioTransport* t)
@@ -89,12 +90,61 @@ int32_t LLWebRTCAudioTransport::RecordedDataIsAvailable(const void* audio_data,
                                                         uint32_t&   new_mic_level)
 {
     auto* engine = engine_.load(std::memory_order_acquire);
+    
+    const int16_t* samples_to_send = static_cast<const int16_t*>(audio_data);
+    size_t total_samples = number_of_frames * number_of_channels;
+    
+    // Check if we have TTS audio to inject
+    if (mTTSBuffer && mTTSBuffer->hasData())
+    {
+        // Resize temp buffer if needed
+        if (mTTSTempBuffer.size() < total_samples)
+        {
+            mTTSTempBuffer.resize(total_samples);
+        }
+        
+        // Read TTS samples (mono)
+        std::vector<int16_t> tts_mono(number_of_frames);
+        size_t tts_read = mTTSBuffer->readSamples(tts_mono.data(), number_of_frames);
+        
+        if (tts_read > 0)
+        {
+            const int16_t* mic_samples = static_cast<const int16_t*>(audio_data);
+            bool replace_mic = mTTSBuffer->shouldReplaceMic();
+            
+            // Mix or replace mic audio with TTS
+            for (size_t frame = 0; frame < number_of_frames; ++frame)
+            {
+                int16_t tts_sample = (frame < tts_read) ? tts_mono[frame] : 0;
+                
+                for (size_t ch = 0; ch < number_of_channels; ++ch)
+                {
+                    size_t idx = frame * number_of_channels + ch;
+                    if (replace_mic)
+                    {
+                        // Replace mic with TTS entirely
+                        mTTSTempBuffer[idx] = tts_sample;
+                    }
+                    else
+                    {
+                        // Mix TTS with mic audio
+                        int32_t mixed = static_cast<int32_t>(mic_samples[idx]) + static_cast<int32_t>(tts_sample);
+                        // Clamp to int16 range
+                        if (mixed > 32767) mixed = 32767;
+                        if (mixed < -32768) mixed = -32768;
+                        mTTSTempBuffer[idx] = static_cast<int16_t>(mixed);
+                    }
+                }
+            }
+            samples_to_send = mTTSTempBuffer.data();
+        }
+    }
 
     // 1) Deliver to engine (authoritative).
     int32_t ret = 0;
     if (engine)
     {
-        ret = engine->RecordedDataIsAvailable(audio_data,
+        ret = engine->RecordedDataIsAvailable(samples_to_send,
                                               number_of_frames,
                                               bytes_per_frame,
                                               number_of_channels,
@@ -107,13 +157,12 @@ int32_t LLWebRTCAudioTransport::RecordedDataIsAvailable(const void* audio_data,
     }
 
     // 2) Calculate energy for microphone level monitoring
-    // calculate the energy
-    float        energy  = 0;
-    const short *samples = (const short *) audio_data;
+    // calculate the energy using the final samples (including TTS if any)
+    float energy  = 0;
 
-    for (size_t index = 0; index < number_of_frames * number_of_channels; index++)
+    for (size_t index = 0; index < total_samples; index++)
     {
-        float sample = (static_cast<float>(samples[index]) / (float) 32767);
+        float sample = (static_cast<float>(samples_to_send[index]) / (float) 32767);
         energy += sample * sample;
     }
     float gain = mGain.load(std::memory_order_relaxed);
@@ -310,6 +359,8 @@ void LLWebRTCImpl::init()
                 webrtc::AudioDeviceModule::Create(webrtc::AudioDeviceModule::AudioLayer::kPlatformDefaultAudio, mTaskQueueFactory.get());
             mDeviceModule = webrtc::make_ref_counted<LLWebRTCAudioDeviceModule>(realADM);
             mDeviceModule->SetObserver(this);
+            // Set up TTS buffer for audio injection
+            mDeviceModule->SetTTSBuffer(&mTTSBuffer);
         });
 
     // The custom processor allows us to retrieve audio data (and levels)
@@ -855,6 +906,63 @@ void LLWebRTCImpl::setMute(bool mute, int delay_ms)
         mMute = mute;
         intSetMute(mute, delay_ms);
     }
+}
+
+//
+// LLWebRTCTTSInterface implementation
+//
+
+void LLWebRTCImpl::queueTTSAudio(const int16_t* audio_data, 
+                                  size_t num_samples, 
+                                  uint32_t sample_rate,
+                                  size_t num_channels,
+                                  bool replace_mic)
+{
+    if (!audio_data || num_samples == 0)
+    {
+        return;
+    }
+    
+    // Validate sample rate - we only support 48kHz for WebRTC
+    if (sample_rate != 48000)
+    {
+        // TODO: Add resampling support if needed
+        // For now, we require 48kHz input
+        return;
+    }
+    
+    // If stereo, convert to mono by averaging channels
+    if (num_channels == 2)
+    {
+        std::vector<int16_t> mono_samples(num_samples / 2);
+        for (size_t i = 0; i < num_samples / 2; ++i)
+        {
+            int32_t left = audio_data[i * 2];
+            int32_t right = audio_data[i * 2 + 1];
+            mono_samples[i] = static_cast<int16_t>((left + right) / 2);
+        }
+        mTTSBuffer.queueSamples(mono_samples.data(), mono_samples.size(), replace_mic);
+    }
+    else
+    {
+        // Mono input, queue directly
+        mTTSBuffer.queueSamples(audio_data, num_samples, replace_mic);
+    }
+}
+
+void LLWebRTCImpl::clearTTSQueue()
+{
+    mTTSBuffer.clear();
+}
+
+bool LLWebRTCImpl::isTTSPlaying() const
+{
+    return mTTSBuffer.hasData();
+}
+
+void LLWebRTCImpl::setTTSVolume(float volume)
+{
+    mTTSBuffer.setVolume(volume);
 }
 
 void LLWebRTCImpl::intSetMute(bool mute, int delay_ms)
@@ -1757,6 +1865,11 @@ void LLWebRTCPeerConnectionImpl::unsetDataObserver(LLWebRTCDataObserver* observe
 
 LLWebRTCImpl * gWebRTCImpl = nullptr;
 LLWebRTCDeviceInterface * getDeviceInterface()
+{
+    return gWebRTCImpl;
+}
+
+LLWebRTCTTSInterface* getTTSInterface()
 {
     return gWebRTCImpl;
 }

@@ -138,6 +138,7 @@ set(viewer_SOURCE_FILES
     fsfloaterstatistics.cpp
     fsfloaterstreamtitle.cpp
     fsfloaterteleporthistory.cpp
+    fsfloatertts.cpp
     fsfloatervoicecontrols.cpp
     fsfloatervolumecontrols.cpp
     fsfloatervramusage.cpp
@@ -156,6 +157,7 @@ set(viewer_SOURCE_FILES
     fsnearbychatcontrol.cpp
     fsnearbychathub.cpp
     fsnearbychatvoicemonitor.cpp
+    fstts.cpp
     fspanelblocklist.cpp
     fspanelcontactsets.cpp
     fspanelface.cpp
@@ -983,6 +985,7 @@ set(viewer_HEADER_FILES
     fsfloaterstatistics.h
     fsfloaterstreamtitle.h
     fsfloaterteleporthistory.h
+    fsfloatertts.h
     fsfloatervoicecontrols.h
     fsfloatervolumecontrols.h
     fsfloatervramusage.h
@@ -1002,6 +1005,7 @@ set(viewer_HEADER_FILES
     fsnearbychatcontrol.h
     fsnearbychathub.h
     fsnearbychatvoicemonitor.h
+    fstts.h
     fspanelblocklist.h
     fspanelcontactsets.h
     fspanelface.h

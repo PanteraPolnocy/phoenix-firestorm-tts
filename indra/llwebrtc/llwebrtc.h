@@ -185,6 +185,35 @@ class LLWebRTCAudioInterface
     virtual void setSendVolume(float volume) = 0;  // volume between 0.0 and 1.0
 };
 
+// LLWebRTCTTSInterface provides a way to inject TTS audio into the WebRTC pipeline
+// This allows text-to-speech audio to be sent as if it were microphone input
+class LLWebRTCTTSInterface
+{
+  public:
+    virtual ~LLWebRTCTTSInterface() = default;
+    
+    // Queue TTS audio data to be mixed with or replace microphone input
+    // audio_data: signed 16-bit PCM samples
+    // num_samples: number of samples (not bytes)
+    // sample_rate: sample rate in Hz (must be 48000)
+    // num_channels: number of channels (must be 1 for mono)
+    // replace_mic: if true, replaces mic audio entirely; if false, mixes with mic
+    virtual void queueTTSAudio(const int16_t* audio_data, 
+                               size_t num_samples, 
+                               uint32_t sample_rate,
+                               size_t num_channels,
+                               bool replace_mic = true) = 0;
+    
+    // Clear any pending TTS audio
+    virtual void clearTTSQueue() = 0;
+    
+    // Check if TTS audio is currently being played
+    virtual bool isTTSPlaying() const = 0;
+    
+    // Set the TTS audio volume (0.0 to 1.0)
+    virtual void setTTSVolume(float volume) = 0;
+};
+
 // LLWebRTCDataObserver allows the viewer voice module to be notified when
 // data is received over the data channel.
 class LLWebRTCDataObserver
@@ -296,6 +325,9 @@ LLSYMEXPORT void terminate();
 
 // Return an interface for device management.
 LLSYMEXPORT LLWebRTCDeviceInterface* getDeviceInterface();
+
+// Return an interface for TTS audio injection.
+LLSYMEXPORT LLWebRTCTTSInterface* getTTSInterface();
 
 // Allocate and free peer connections.
 LLSYMEXPORT LLWebRTCPeerConnectionInterface* newPeerConnection();

@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<floater
+ positioning="cascading"
+ can_resize="true"
+ can_minimize="true"
+ can_close="true"
+ height="380"
+ layout="topleft"
+ min_height="300"
+ min_width="300"
+ name="floater_tts"
+ help_topic="floater_tts"
+ title="Text-to-Speech"
+ save_visibility="true"
+ save_rect="true"
+ single_instance="true"
+ width="400">
+    
+    <string name="voice_default">Default</string>
+    <string name="voice_male1">Male 1</string>
+    <string name="voice_male2">Male 2</string>
+    <string name="voice_male3">Male 3</string>
+    <string name="voice_female1">Female 1</string>
+    <string name="voice_female2">Female 2</string>
+    <string name="voice_female3">Female 3</string>
+    
+    <string name="mode_local">Local Only</string>
+    <string name="mode_voice">Voice Chat Only</string>
+    <string name="mode_both">Both</string>
+    
+    <string name="status_success">eSpeak NG loaded successfully.
+Speak text locally or through voice chat.</string>
+    <string name="status_unavailable">TTS Unavailable: [REASON]
+
+Install eSpeak NG to enable this feature.</string>
+    <string name="status_default">eSpeak NG Text-to-Speech
+Speak text locally or through voice chat.</string>
+    
+    <text
+     follows="left|top"
+     height="16"
+     layout="topleft"
+     left="10"
+     name="text_label"
+     top="10"
+     value="Enter text to speak:"
+     width="380"/>
+    
+    <text_editor
+     follows="left|top|right"
+     height="100"
+     layout="topleft"
+     left="10"
+     max_length="1000"
+     name="tts_text"
+     top_pad="5"
+     width="380"
+     word_wrap="true"/>
+    
+    <layout_stack
+     follows="left|top|right"
+     height="30"
+     layout="topleft"
+     left="10"
+     orientation="horizontal"
+     top_pad="10"
+     width="380">
+        <layout_panel
+         auto_resize="true"
+         height="30"
+         width="120">
+            <button
+             follows="left|top"
+             height="23"
+             label="Speak"
+             layout="topleft"
+             left="0"
+             name="speak_btn"
+             top="0"
+             width="110"/>
+        </layout_panel>
+        <layout_panel
+         auto_resize="true"
+         height="30"
+         width="120">
+            <button
+             follows="left|top"
+             height="23"
+             label="Stop"
+             layout="topleft"
+             left="0"
+             name="stop_btn"
+             top="0"
+             width="110"/>
+        </layout_panel>
+        <layout_panel
+         auto_resize="true"
+         height="30"
+         width="120">
+            <button
+             follows="left|top"
+             height="23"
+             label="Clear"
+             layout="topleft"
+             left="0"
+             name="clear_btn"
+             top="0"
+             width="110"/>
+        </layout_panel>
+    </layout_stack>
+    
+    <text
+     follows="left|top"
+     height="16"
+     layout="topleft"
+     left="10"
+     name="mode_label"
+     top_pad="15"
+     value="Output Mode:"
+     width="100"/>
+    
+    <combo_box
+     follows="left|top|right"
+     height="23"
+     layout="topleft"
+     left="120"
+     name="mode_combo"
+     top_delta="0"
+     width="270"/>
+    
+    <text
+     follows="left|top"
+     height="16"
+     layout="topleft"
+     left="10"
+     name="voice_label"
+     top_pad="10"
+     value="Voice:"
+     width="100"/>
+    
+    <combo_box
+     follows="left|top|right"
+     height="23"
+     layout="topleft"
+     left="120"
+     name="voice_combo"
+     top_delta="0"
+     width="270"/>
+    
+    <text
+     follows="left|top"
+     height="16"
+     layout="topleft"
+     left="10"
+     name="rate_label"
+     top_pad="15"
+     value="Speech Rate:"
+     width="100"/>
+    
+    <slider
+     follows="left|top|right"
+     height="16"
+     increment="5"
+     initial_value="175"
+     layout="topleft"
+     left="120"
+     max_val="450"
+     min_val="80"
+     name="rate_slider"
+     show_text="true"
+     top_delta="0"
+     width="270"/>
+    
+    <text
+     follows="left|top"
+     height="16"
+     layout="topleft"
+     left="10"
+     name="pitch_label"
+     top_pad="10"
+     value="Pitch:"
+     width="100"/>
+    
+    <slider
+     follows="left|top|right"
+     height="16"
+     increment="1"
+     initial_value="50"
+     layout="topleft"
+     left="120"
+     max_val="99"
+     min_val="0"
+     name="pitch_slider"
+     show_text="true"
+     top_delta="0"
+     width="270"/>
+    
+    <text
+     follows="left|top"
+     height="16"
+     layout="topleft"
+     left="10"
+     name="volume_label"
+     top_pad="10"
+     value="Volume:"
+     width="100"/>
+    
+    <slider
+     decimal_digits="2"
+     follows="left|top|right"
+     height="16"
+     increment="0.05"
+     initial_value="1.0"
+     layout="topleft"
+     left="120"
+     max_val="1.0"
+     min_val="0.0"
+     name="volume_slider"
+     show_text="true"
+     top_delta="0"
+     width="270"/>
+    
+    <text
+     follows="left|bottom|right"
+     font="SansSerifSmall"
+     height="32"
+     layout="topleft"
+     left="10"
+     name="status_text"
+     text_color="LtGray"
+     top_pad="20"
+     width="380"
+     wrap="true"/>
+</floater>
+
